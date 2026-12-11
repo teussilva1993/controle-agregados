@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Materiais e Produção — Usinas KM 841 e KM 825</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <div class="topo-in">
+    <div>
+      <div class="sub">Gestão de Materiais da Obra</div>
+      <h1>Painel de Materiais e Produção</h1>
+      <div class="meta"><span id="status" class="status off">Carregando…</span> <span id="datas"></span></div>
+    </div>
+    <div class="login">
+      <span id="usuario"></span>
+      <button id="btnEntrar" class="btn">Entrar com Google</button>
+      <button id="btnSair" class="btn sec" hidden>Sair</button>
+    </div>
+  </div>
+  <nav class="abas" id="abas">
+    <a href="#painel">Painel</a>
+    <a href="#producao">Produção</a>
+    <a href="#entradas">Entradas de Material</a>
+    <a href="#pedidos">Pedidos e Saldos</a>
+    <a href="#drone">Drone</a>
+    <a href="#frentes">Frentes (Massa)</a>
+    <a href="#config">Configurações</a>
+  </nav>
+</header>
+
+<main id="app">
+  <div id="aviso" class="aviso" hidden></div>
+  <div id="conteudo"></div>
+</main>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
