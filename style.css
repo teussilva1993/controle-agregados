@@ -61,3 +61,4 @@ form.lanc{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
 body:not(.editor) .so-editor{display:none !important}
 .vazio{color:var(--tx2);padding:20px;text-align:center}
 @media (max-width:600px){.g2{grid-template-columns:1fr}main{padding:12px}.kpi .v{font-size:20px}}
+.pv{font-weight:600;font-variant-numeric:tabular-nums}

@@ -39,7 +39,7 @@ const PARAMS_PADRAO = {
 const COLS = ['entradas', 'producao_cbuq', 'producao_concreto', 'drone', 'pedidos', 'frentes'];
 let D = { entradas: [], producao_cbuq: [], producao_concreto: [], drone: [], pedidos: [], frentes: [], params: structuredClone(PARAMS_PADRAO) };
 let MODO = 'carregando'; // 'firebase' | 'local'
-let db = null, usuario = null, ultimaAtualizacao = null;
+let db = null, usuario = null, ultimaAtualizacao = null, sincronizado = null;
 const carregado = new Set();
 
 // =====================================================================
@@ -219,8 +219,8 @@ function lerPlanilha(wb) {
 const tag = s => `<span class="tag ${s === 'OK' ? 'ok' : s === 'CRÍTICO' ? 'warn' : 'bad'}">${s}</span>`;
 const n = (v, d = 1) => `<td class="n${v < 0 ? ' neg' : ''}">${fmt(v, d)}</td>`;
 const kpi = (rot, val, un, det, cls = '') => `<div class="kpi ${cls}"><div class="r">${rot}</div><div class="v">${val} <small>${un}</small></div><div class="d">${det}</div></div>`;
-const btnX = (col, id) => id ? `<td class="so-editor"><button class="x" title="Excluir" data-del="${col}" data-id="${id}">✕</button></td>` : '';
-const thX = () => '<th class="so-editor"></th>';
+const btnX = () => '';
+const thX = () => '';
 
 function render() {
   const aba = (location.hash || '#painel').slice(1);
@@ -237,11 +237,12 @@ function cabecalho() {
   const a = D.drone.filter(d => isAsf(d.usina)).reduce((m, d) => d.data > m ? d.data : m, '');
   const c = D.drone.filter(d => !isAsf(d.usina)).reduce((m, d) => d.data > m ? d.data : m, '');
   const p = [...D.producao_cbuq, ...D.producao_concreto].reduce((m, d) => d.data > m ? d.data : m, '');
-  $('#datas').textContent = `Drone asfalto: ${fdata(a)} · Drone concreto: ${fdata(c)} · Produção lançada até ${fdata(p)}` + (ultimaAtualizacao ? ` · atualizado ${ultimaAtualizacao.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '');
+  $('#datas').textContent = `Drone asfalto: ${fdata(a)} · Drone concreto: ${fdata(c)} · Produção lançada até ${fdata(p)}`
+    + (sincronizado ? ` · planilha sincronizada em ${sincronizado.toLocaleDateString('pt-BR')} ${sincronizado.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '');
 }
 
 function painel() {
-  if (!D.producao_cbuq.length && !D.entradas.length) return `<div class="card vazio">Nenhum dado ainda. ${MODO === 'local' ? 'Abra a sua planilha no aviso acima.' : 'Entre com Google e importe a planilha em <a href="#config">Configurações</a>.'}</div>`;
+  if (!D.producao_cbuq.length && !D.entradas.length) return `<div class="card vazio">Nenhum dado ainda. ${MODO === 'local' ? 'Abra a sua planilha no aviso acima.' : 'Aguardando a planilha ser sincronizada.'}</div>`;
   const A = calcAsfalto(), C = calcConcreto();
   const faltas = A.linhas.filter(l => l.sobra < 0).length + C.linhas.filter(l => l.necessario > 0 && l.sobra < 0).length;
   const statusA = l => l.disp <= 0 ? 'SEM ESTOQUE' : (l.dias != null && l.dias < 3 ? 'CRÍTICO' : 'OK');
@@ -251,7 +252,7 @@ function painel() {
     ${kpi('Média diária CBUQ', fmt(A.media), 't/dia', 'média dos dias lançados')}
     ${kpi('Concreto produzido', fmt(C.total, 0), 'm³', `${C.dias} dias de produção`)}
     ${kpi('Autonomia asfalto', fmt(A.possivel, 0), 't CBUQ', `≈ ${fmt(A.diasPossivel)} dias · limitado por: <b>${esc(A.limitante)}</b>`, A.diasPossivel < 3 ? 'bad' : A.diasPossivel < 5 ? 'warn' : '')}
-    ${kpi('Autonomia concreto', C.possivel != null ? fmt(C.possivel, 0) : '–', 'm³', C.possivel != null ? `limitado por: <b>${esc(C.limitante)}</b>` : 'informe a produção planejada em Configurações')}
+    ${kpi('Autonomia concreto', C.possivel != null ? fmt(C.possivel, 0) : '–', 'm³', C.possivel != null ? `limitado por: <b>${esc(C.limitante)}</b>` : 'informe a produção planejada na planilha')}
     ${kpi('Materiais em falta', faltas, '', 'na produção planejada', faltas ? 'bad' : '')}
   </div>
 
@@ -288,7 +289,7 @@ function painel() {
         <tr><th>Material</th><th>Un.</th><th class="n">Necessário</th><th class="n">Disponível</th><th class="n">Sobra / (Falta)</th><th>Situação</th></tr>
         ${C.linhas.map(l => `<tr><td>${l.nome}</td><td>${l.un}</td>${n(l.necessario, 0)}${n(l.disp, 0)}${n(l.sobra, 0)}<td>${tag(l.sobra >= 0 ? 'OK' : 'FALTA')}</td></tr>`).join('')}
       </table></div>
-      ${C.totalPlan ? '' : '<p class="nota">Nenhuma produção de concreto planejada. Informe os m³ por elemento em Configurações.</p>'}
+      ${C.totalPlan ? '' : '<p class="nota">Nenhuma produção de concreto planejada. Informe os m³ por elemento na planilha (ENT-MAT-USINA CONCRETO).</p>'}
     </div>
   </div>
   ${graficoProducao(14)}`;
@@ -314,28 +315,12 @@ function producao() {
   <div class="grid g2">
     <div class="card">
       <h2>CBUQ — produção diária</h2>
-      <form class="lanc so-editor" data-form="producao_cbuq">
-        <label>Data<input type="date" name="data" value="${hoje()}" required></label>
-        <label>Quantidade (t)<input type="number" step="any" name="t" required></label>
-        <button class="btn">Lançar</button>
-      </form>
       <div class="tw"><table><tr><th>Data</th><th class="n">Quantidade (t)</th>${thX()}</tr>
         ${cb.map(p => `<tr><td>${fdata(p.data)}</td>${n(p.t)}${btnX('producao_cbuq', p.id)}</tr>`).join('')}
         <tr class="tot"><td>Total</td>${n(soma(cb, p => num(p.t)))}</tr></table></div>
     </div>
     <div class="card">
       <h2>Concreto — betonadas</h2>
-      <form class="lanc so-editor" data-form="producao_concreto">
-        <label>Data<input type="date" name="data" value="${hoje()}" required></label>
-        <label>Volume (m³)<input type="number" step="any" name="m3" required></label>
-        <label>Cimento (kg)<input type="number" step="any" name="cimento"></label>
-        <label>Areia (kg)<input type="number" step="any" name="areia"></label>
-        <label>Brita 1 (kg)<input type="number" step="any" name="brita1"></label>
-        <label>Brita 0 (kg)<input type="number" step="any" name="brita0"></label>
-        <label>Aditivo 1 (L)<input type="number" step="any" name="aditivo1"></label>
-        <label>Aditivo 2 (L)<input type="number" step="any" name="aditivo2"></label>
-        <button class="btn">Lançar</button>
-      </form>
       <div class="tw"><table><tr><th>Data</th><th class="n">m³</th><th class="n">Cimento kg</th><th class="n">Areia kg</th><th class="n">Brita 1 kg</th><th class="n">Brita 0 kg</th><th class="n">Adit. 1 L</th><th class="n">Adit. 2 L</th>${thX()}</tr>
         ${co.map(p => `<tr><td>${fdata(p.data)}</td>${n(p.m3, 0)}${n(p.cimento, 0)}${n(p.areia, 0)}${n(p.brita1, 0)}${n(p.brita0, 0)}${n(p.aditivo1, 0)}${n(p.aditivo2, 0)}${btnX('producao_concreto', p.id)}</tr>`).join('')}
         <tr class="tot"><td>Total</td>${n(t('m3'), 0)}${n(t('cimento'), 0)}${n(t('areia'), 0)}${n(t('brita1'), 0)}${n(t('brita0'), 0)}${n(t('aditivo1'), 0)}${n(t('aditivo2'), 0)}</tr></table></div>
@@ -364,21 +349,7 @@ function entradas() {
 
   return `
   <div class="card">
-    <h2>Lançar entrada de material</h2>
-    <form class="lanc so-editor" data-form="entradas">
-      <label>Usina<select name="usina"><option value="asfalto">KM 841 (Asfalto)</option><option value="concreto">KM 825 (Concreto)</option></select></label>
-      <label>Data<input type="date" name="data" value="${hoje()}" required></label>
-      <label>Fornecedor / Pedreira<input name="fornecedor" list="lfor" required></label>
-      <label>Material<input name="material" list="lmat" required></label>
-      <label>Nota fiscal<input name="nf"></label>
-      <label>Transporte<input name="transporte"></label>
-      <label>Quantidade (t)<input type="number" step="any" name="qtd" required></label>
-      <label>OBS<input name="obs"></label>
-      <button class="btn">Lançar</button>
-      <datalist id="lfor">${forn.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
-      <datalist id="lmat">${mats.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
-    </form>
-    <p class="nota so-editor">Para a usina de concreto, cimento entra em <b>t</b> e aditivos em <b>L</b> (como na planilha).</p>
+    <h2>Entradas de material</h2>
     <div class="filtros">
       <label>Usina<select id="fUsina"><option value="">Todas</option><option value="asfalto" ${filtro.usina === 'asfalto' ? 'selected' : ''}>KM 841 (Asfalto)</option><option value="concreto" ${filtro.usina === 'concreto' ? 'selected' : ''}>KM 825 (Concreto)</option></select></label>
       <label>Fornecedor<select id="fForn"><option value="">Todos</option>${opt(forn, filtro.fornecedor)}</select></label>
@@ -406,13 +377,6 @@ function pedidos() {
   const t = k => soma(L, p => num(p[k]));
   return `<div class="card">
     <h2>Pedidos por pedreira e saldo</h2>
-    <form class="lanc so-editor" data-form="pedidos">
-      <label>Pedreira<input name="fornecedor" required></label>
-      <label>Material<input name="material" required></label>
-      <label>Pedido (t)<input type="number" step="any" name="pedido"></label>
-      <label>Entregue antes do controle (t)<input type="number" step="any" name="entregueAnterior" value="0"></label>
-      <button class="btn">Adicionar pedido</button>
-    </form>
     <div class="tw"><table><tr><th>Pedreira</th><th>Material</th><th class="n">Pedido</th><th class="n">Entregue anterior</th><th class="n">Lançado no controle</th><th class="n">Entregue total</th><th class="n">Saldo</th><th>% entregue</th>${thX()}</tr>
       ${L.map(p => `<tr><td>${esc(p.fornecedor)}</td><td>${esc(p.material)}</td>${n(p.pedido, 0)}${n(p.entregueAnterior)}${n(p.lancado)}${n(p.entregue)}${n(p.saldo)}
         <td>${p.pedido ? `<div style="background:#e5e7eb;border-radius:3px;width:90px;height:8px;display:inline-block;vertical-align:middle"><div style="height:8px;border-radius:3px;width:${Math.min(100, p.entregue / p.pedido * 100)}%;background:${p.saldo < 0 ? 'var(--bad)' : 'var(--pri)'}"></div></div> ${fmt(p.entregue / p.pedido * 100, 0)}%` : 'sem pedido'}</td>${btnX('pedidos', p.id)}</tr>`).join('')}
@@ -425,15 +389,6 @@ function drone() {
   const lst = [...D.drone].sort((a, b) => b.data.localeCompare(a.data) || a.usina.localeCompare(b.usina));
   return `<div class="card">
     <h2>Aerolevantamento (drone) — estoque medido nas usinas</h2>
-    <form class="lanc so-editor" data-form="drone">
-      <label>Data<input type="date" name="data" value="${hoje()}" required></label>
-      <label>Usina<select name="usina"><option value="asfalto">KM 841 (Asfalto)</option><option value="concreto">KM 825 (Concreto)</option></select></label>
-      <label>Material<input name="material" list="ldm" required><datalist id="ldm"><option value="Pedrisco"><option value="Brita 1"><option value="Pó de Pedra"><option value="Areia"></datalist></label>
-      <label>Origem<input name="origem"></label>
-      <label>Above (m³)<input type="number" step="any" name="above" required></label>
-      <button class="btn">Lançar</button>
-    </form>
-    <p class="nota so-editor">Volume (t) = m³ × ${fmt(D.params.densidadeDrone, 2)} (calculado ao lançar). O último drone de cada usina é o ponto de partida do estoque.</p>
     <div class="tw"><table><tr><th>Data</th><th>Usina</th><th>Material</th><th>Origem</th><th class="n">Above (m³)</th><th class="n">Volume (t)</th>${thX()}</tr>
       ${lst.map(d => `<tr><td>${fdata(d.data)}</td><td>${d.usina === 'asfalto' ? 'KM 841 (Asfalto)' : 'KM 825 (Concreto)'}</td><td>${esc(d.material)}</td><td>${esc(d.origem)}</td>${n(d.above, 3)}${n(d.t, 2)}${btnX('drone', d.id)}</tr>`).join('')}</table></div>
   </div>`;
@@ -442,11 +397,6 @@ function drone() {
 function frentes() {
   const L = D.frentes;
   return `<div class="card"><h2>Massa a executar por frente (t)</h2>
-    <form class="lanc so-editor" data-form="frentes">
-      <label>Frente<input name="frente" required></label>
-      <label>Massa (t)<input type="number" step="any" name="massa" required></label>
-      <button class="btn">Adicionar</button>
-    </form>
     <div class="tw"><table><tr><th>Frente</th><th class="n">Massa (t)</th>${thX()}</tr>
       ${L.map(f => `<tr><td>${esc(f.frente)}</td>${n(f.massa, 2)}${btnX('frentes', f.id)}</tr>`).join('')}
       <tr class="tot"><td>Total a executar</td>${n(soma(L, f => num(f.massa)), 2)}</tr></table></div>
@@ -455,17 +405,17 @@ function frentes() {
 
 function config() {
   const P = D.params;
-  const inp = (path, v, step = 'any') => `<input type="number" step="${step}" data-param="${path}" value="${v ?? ''}">`;
+  const inp = (path, v) => `<span class="pv">${v == null || v === '' ? '–' : esc(typeof v === 'number' ? v.toLocaleString('pt-BR', { maximumFractionDigits: 4 }) : v)}</span>`;
   return `
   ${MODO === 'firebase' ? `<div class="card so-editor">
-    <h2>Importar a planilha para o site</h2>
-    <p>Lê o arquivo <b>.xlsx</b> (mesmo modelo do "controle material") e <b>substitui</b> todos os dados do site por ele: entradas, produção, drone, pedidos, frentes e parâmetros.</p>
+    <h2>Importação manual da planilha</h2>
+    <p>Normalmente não é preciso: o sincronizador do seu computador envia a planilha sozinho sempre que ela é salva. Use só se ele estiver desligado. Lê o arquivo <b>.xlsx</b> e <b>substitui</b> todos os dados do site por ele.</p>
     <input type="file" id="arqImport" accept=".xlsx,.xlsm,.xls"> <button class="btn perigo" id="btnImport" type="button">Importar e substituir</button>
     <div id="logImport" class="nota"></div>
   </div>` : ''}
   <div class="card">
     <h2>Parâmetros de cálculo</h2>
-    <p class="nota" style="margin-top:0">${MODO === 'firebase' ? 'Só quem está logado com e-mail autorizado consegue alterar.' : 'No modo local, as alterações valem só nesta tela.'}</p>
+    <p class="nota" style="margin-top:0">Valores lidos da planilha. Para mudar, altere na planilha e salve.</p>
     <div class="grid g2">
       <div><h3>Usina de Asfalto</h3><table>
         <tr><td>Produção planejada (t CBUQ)</td><td>${inp('producaoPlanejadaCBUQ', P.producaoPlanejadaCBUQ)}</td></tr>
@@ -494,45 +444,16 @@ document.addEventListener('change', e => {
   if (t.id === 'fUsina') { filtro.usina = t.value; render(); }
   if (t.id === 'fForn') { filtro.fornecedor = t.value; render(); }
   if (t.id === 'fMat') { filtro.material = t.value; render(); }
-  if (t.dataset.param) salvarParam(t.dataset.param, t.value);
 });
 document.addEventListener('input', e => { if (e.target.id === 'fBusca') { filtro.busca = e.target.value; render(); } });
 
 document.addEventListener('click', async e => {
   const t = e.target;
-  if (t.dataset.del) {
-    if (!confirm('Excluir este lançamento?')) return;
-    try { await db.collection(t.dataset.del).doc(t.dataset.id).delete(); } catch (err) { erro(err); }
-  }
   if (t.id === 'btnExcel') exportarExcel();
   if (t.id === 'btnImport') importar();
   if (t.id === 'btnEntrar') entrar();
   if (t.id === 'btnSair') firebase.auth().signOut();
 });
-
-document.addEventListener('submit', async e => {
-  const f = e.target; if (!f.dataset.form) return;
-  e.preventDefault();
-  const col = f.dataset.form, o = {};
-  new FormData(f).forEach((v, k) => { o[k] = f.elements[k].type === 'number' ? (v === '' ? (k === 'pedido' ? '' : 0) : num(v)) : String(v).trim(); });
-  if (col === 'drone') o.t = +(num(o.above) * num(D.params.densidadeDrone)).toFixed(4);
-  o.criadoEm = firebase.firestore.FieldValue.serverTimestamp();
-  o.criadoPor = usuario ? usuario.email : '';
-  const btn = f.querySelector('button'); btn.disabled = true;
-  try { await db.collection(col).add(o); f.reset(); f.querySelectorAll('input[type=date]').forEach(i => i.value = hoje()); }
-  catch (err) { erro(err); }
-  btn.disabled = false;
-});
-
-function salvarParam(path, valor) {
-  const P = structuredClone(D.params);
-  let pct = false; if (path.endsWith('%')) { pct = true; path = path.slice(0, -1); }
-  const parts = path.split('.'); let o = P;
-  for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]];
-  o[parts.at(-1)] = pct ? num(valor) / 100 : num(valor);
-  if (MODO === 'firebase') db.collection('config').doc('parametros').set(P).catch(erro);
-  else { D.params = P; render(); }
-}
 
 function erro(err) {
   console.error(err);
@@ -613,9 +534,7 @@ function iniciarFirebase() {
     document.body.classList.toggle('editor', !!u);
     $('#usuario').textContent = u ? u.email : '';
     $('#btnEntrar').hidden = !!u; $('#btnSair').hidden = !u;
-    const av = $('#aviso');
-    av.hidden = !!u;
-    if (!u) av.innerHTML = 'Modo de consulta. Para lançar, editar ou importar dados, clique em <b>Entrar com Google</b> com um e-mail autorizado.';
+    $('#aviso').hidden = true;
     render();
   });
   const pronto = () => { ultimaAtualizacao = new Date(); if (carregado.size >= COLS.length + 1) setStatus('● Ao vivo', 'on'); render(); };
@@ -626,6 +545,11 @@ function iniciarFirebase() {
   db.collection('config').doc('parametros').onSnapshot(s => {
     D.params = s.exists ? { ...structuredClone(PARAMS_PADRAO), ...s.data() } : structuredClone(PARAMS_PADRAO);
     carregado.add('config'); pronto();
+  }, err => console.error(err));
+  db.collection('config').doc('sync').onSnapshot(s => {
+    const em = s.exists && s.data().em;
+    sincronizado = em && em.toDate ? em.toDate() : null;
+    cabecalho();
   }, err => console.error(err));
 }
 
