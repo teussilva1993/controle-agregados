@@ -55,9 +55,11 @@ function calcAsfalto() {
   const media = dias ? soma(Object.values(prodPorDia), x => x) / dias : 0;
   const consumidoT = soma(D.producao_cbuq.filter(p => p.data >= desde), p => num(p.t));
 
-  // como na planilha (S30 e U30): o que já foi executado saiu do estoque, então só falta material para o que resta
+  // o que já foi executado saiu do estoque, então só falta material para o que resta
+  // conta desde a DATA INICIO PROJEÇAO (O32), para um voo novo do drone não zerar o executado
+  const inicio = P.inicioProjecao || desde;
   const consumoDe = t => eq(t.material, 'CAP') ? num(t.pct) : num(t.pct) * (1 - capPct);
-  const executado = consumidoT * soma(P.tracoCBUQ, consumoDe);
+  const executado = soma(D.producao_cbuq.filter(p => p.data >= inicio), p => num(p.t));
   const aExecutar = Math.max(0, num(P.producaoPlanejadaCBUQ) - executado);
 
   const linhas = P.tracoCBUQ.map(t => {
@@ -78,7 +80,7 @@ function calcAsfalto() {
   const validas = linhas.filter(l => l.daP != null);
   const possivel = validas.length ? Math.min(...validas.map(l => l.daP)) : 0;
   const limitante = (validas.find(l => l.daP === possivel) || {}).material || '–';
-  return { desde, media, dias, executado, aExecutar, total: soma(D.producao_cbuq, p => num(p.t)), linhas, possivel, limitante, diasPossivel: media ? possivel / media : 0 };
+  return { desde, inicio, media, dias, executado, aExecutar, total: soma(D.producao_cbuq, p => num(p.t)), linhas, possivel, limitante, diasPossivel: media ? possivel / media : 0 };
 }
 
 const MAT_CONCRETO = [
@@ -179,6 +181,8 @@ function lerPlanilha(wb) {
     if (typeof cal === 'number') out.params.estoqueManualAsfalto['Cal/filer'] = cal;
     if (typeof cap === 'number') out.params.estoqueManualAsfalto['CAP'] = cap;
     if (typeof plan === 'number') out.params.producaoPlanejadaCBUQ = plan;
+    const ini = iso(cel(ws, 'O32'));
+    if (ini) out.params.inicioProjecao = ini;
   }
   // ENTRADAS — USINA CONCRETO
   ws = sheet('ENT-MAT-USINA CONCRETO');
@@ -375,7 +379,7 @@ function painel() {
         <tr><th>Material</th><th class="n">Necessário (t)</th><th class="n">Disponível (t)</th><th class="n">Sobra / (Falta)</th><th>Situação</th></tr>
         ${linhasOu(vis(LA, situacao).map(l => `<tr><td>${esc(l.material)}</td>${n(l.necessario)}${n(l.disp)}${n(l.sobra)}<td>${tag(situacao(l))}</td></tr>`).join(''), 5)}
       </table></div>
-      <p class="nota">Executado desde ${fdata(A.desde)}: <b>${fmt(A.executado)} t</b> · A executar: <b>${fmt(A.aExecutar)} t</b>. Necessário = produção planejada inteira. Sobra / (Falta) = disponível − material para o que falta executar, porque o já executado saiu do estoque.</p>
+      <p class="nota">Executado desde ${fdata(A.inicio)}: <b>${fmt(A.executado)} t</b> · A executar: <b>${fmt(A.aExecutar)} t</b>. Necessário = produção planejada inteira. Sobra / (Falta) = disponível − material para o que falta executar, porque o já executado saiu do estoque.</p>
     </div>` : ''}
     ${verC ? `<div class="card">
       <h2>Produção planejada × material — Concreto (${fmt(C.totalPlan, 0)} m³ ≈ ${fmt(C.totalPlan / (D.params.m3PorBetonada || 8), 0)} betonadas)</h2>
