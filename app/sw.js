@@ -1,5 +1,5 @@
 /* Guarda o app no celular para abrir sem sinal. Com internet, busca sempre a versão nova primeiro. */
-const CACHE = 'campo-v2';
+const CACHE = 'campo-v3';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const ARQUIVOS = ['./', 'campo.css', 'campo.js', 'config.js', 'manifest.webmanifest', 'icone-192.png',
   FB + 'firebase-app-compat.js', FB + 'firebase-auth-compat.js', FB + 'firebase-firestore-compat.js'];

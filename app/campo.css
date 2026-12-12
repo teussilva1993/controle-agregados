@@ -31,3 +31,43 @@ nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid 
 nav button{min-height:60px;background:none;border:0;border-top:3px solid transparent;font:inherit;font-size:15px;font-weight:600;color:var(--tx2)}
 nav button[aria-current=page]{color:var(--pri);border-color:var(--pri)}
 #recado{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:528px;margin:auto;background:#1d2330;color:#fff;border-radius:10px;padding:14px 16px;z-index:6}
+/* ---- passo a passo, fotos e conferência ---- */
+h3{font-size:15px;margin:18px 0 8px}
+.grande{min-height:96px;font-size:21px;margin-bottom:22px}
+button.card{width:100%;font:inherit;color:inherit;text-align:left}
+.lanc .tag{flex:none}.lanc h2{margin:0}.lanc small .tag{margin-top:4px}
+.motivo{color:var(--bad) !important}
+.quebra{overflow-wrap:anywhere}
+.conta{background:var(--bad);color:#fff;border-radius:10px;padding:1px 8px;font-size:13px}
+.progresso{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+.progresso i{height:6px;border-radius:3px;background:var(--ln)}.progresso i.feito{background:var(--pri)}
+.opcoes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}.opcoes.uma{grid-template-columns:1fr}
+.opcoes button{min-height:54px;border:1px solid #aab2bf;border-radius:10px;background:#fff;font:inherit;font-weight:600;color:var(--tx);padding:6px}
+.opcoes button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}
+input.peso{font-size:26px;font-weight:700;min-height:60px}
+.dica:empty{display:none}div.dica{margin:-8px 0 14px}
+.aviso{display:block;background:var(--warnb);color:var(--warn);border-radius:8px;padding:10px 12px;font-size:15px;font-weight:600;margin:0 0 12px}
+.dica .aviso{margin:0}.aviso.ruim{background:var(--badb);color:var(--bad)}
+.foto{background:#fff;border:1px solid var(--ln);border-radius:12px;padding:14px;margin-bottom:10px}
+.mini{display:block;width:100%;padding:0;border:0;background:#e6e9ef;border-radius:8px;overflow:hidden;min-height:120px}
+.mini img{display:block;width:100%;height:170px;object-fit:cover}
+.foto .mini{margin-top:8px}
+.camera{display:flex;align-items:center;justify-content:center;min-height:56px;margin:10px 0 0;border-radius:10px;background:var(--pri);color:#fff;font-size:17px;font-weight:700;position:relative;overflow:hidden}
+.camera.outra{background:#fff;color:var(--pri);border:1px solid var(--pri);font-size:15px;min-height:48px}
+.camera input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0}
+.camera:focus-within{outline:3px solid #8db4e8;outline-offset:1px}
+.marca{display:flex;align-items:center;gap:10px;min-height:48px;font-size:15px;color:var(--tx)}
+.marca input{width:24px;min-height:24px;height:24px;margin:0;flex:none}
+.resumo span,.resumo strong,.resumo b{display:block}.resumo strong{font-size:32px;line-height:1.25}.resumo span{color:var(--tx2)}
+.fotos{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+figure{margin:0}figcaption{font-size:13px;color:var(--tx2);text-align:center;margin-top:4px}
+.semfoto{display:flex;align-items:center;justify-content:center;text-align:center;min-height:120px;background:#e6e9ef;border-radius:8px;color:var(--tx2);font-size:14px;padding:8px}
+.rodape{margin-top:6px}.meio{display:block;margin:6px auto;min-height:44px}.volta{padding-left:0}
+.verde{background:var(--ok)}.vermelho{background:var(--bad)}
+.contorno{background:#fff;color:var(--bad);border:1px solid var(--bad);margin-bottom:8px}
+textarea{min-height:90px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px}dt{color:var(--tx2);font-size:14px}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+#zoom{position:fixed;inset:0;background:#0d1117;z-index:20;display:flex;flex-direction:column;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))}
+#zoom .rolar{flex:1;overflow:auto;min-height:0}#zoom img{display:block;width:100%;height:100%;object-fit:contain}
+#zoom .perto img{width:280%;height:auto;max-width:none}
+#zoom .btn{flex:none}#zoom p{color:#c7cedb;text-align:center;margin:0;font-size:13px}
