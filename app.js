@@ -222,14 +222,91 @@ const kpi = (rot, val, un, det, cls = '') => `<div class="kpi ${cls}"><div class
 const btnX = () => '';
 const thX = () => '';
 
+const linhasOu = (html, cols) => html || `<tr><td colspan="${cols}" class="vazio">Nada encontrado com este filtro.</td></tr>`;
+
+// ---------- filtros e impressão ----------
+const FILTRO_VAZIO = { usina: '', material: '', fornecedor: '', situacao: '', de: '', ate: '', busca: '' };
+let filtro = { ...FILTRO_VAZIO };
+// quais filtros cada aba mostra (só os mostrados valem naquela aba)
+const CAMPOS = {
+  painel: ['usina', 'material', 'situacao', 'periodo'],
+  producao: ['usina', 'periodo'],
+  entradas: ['usina', 'fornecedor', 'material', 'periodo', 'busca'],
+  pedidos: ['fornecedor', 'material'],
+  drone: ['usina', 'material', 'periodo']
+};
+const NOME_USINA = { asfalto: 'KM 841 (Asfalto)', concreto: 'KM 825 (Concreto)' };
+const NOME_SITUACAO = { problema: 'Com problema', ok: 'OK' };
+const ID_FILTRO = { fUsina: 'usina', fMat: 'material', fForn: 'fornecedor', fSit: 'situacao', fDe: 'de', fAte: 'ate', fBusca: 'busca' };
+
+const abaAtual = () => { const a = (location.hash || '#painel').slice(1); return document.querySelector(`#abas a[href="#${CSS.escape(a)}"]`) ? a : 'painel'; };
+const unicos = arr => { const m = new Map(); arr.forEach(x => { if (x && !m.has(norm(x))) m.set(norm(x), x); }); return [...m.values()].sort((a, b) => a.localeCompare(b, 'pt-BR')); };
+function opcoes(aba, campo) {
+  if (aba === 'painel') return unicos([...D.params.tracoCBUQ.map(t => t.material), ...MAT_CONCRETO.map(m => m.nome)]);
+  return unicos((D[aba] || []).map(x => x[campo]));
+}
+// filtro que vale na aba aberta
+function filtroDaAba() {
+  const aba = abaAtual(), c = CAMPOS[aba] || [], f = { ...FILTRO_VAZIO };
+  ['usina', 'situacao', 'busca'].forEach(k => { if (c.includes(k)) f[k] = filtro[k]; });
+  ['material', 'fornecedor'].forEach(k => { if (c.includes(k) && filtro[k]) f[k] = opcoes(aba, k).find(o => eq(o, filtro[k])) || ''; });
+  if (c.includes('periodo')) { f.de = filtro.de; f.ate = filtro.ate; }
+  return f;
+}
+const noPeriodo = (data, f) => (!f.de || data >= f.de) && (!f.ate || data <= f.ate);
+
+// A barra só é refeita quando muda a aba ou a lista de opções, para não atrapalhar quem está digitando.
+let chaveBarra = null;
+function montarBarra() {
+  const aba = abaAtual(), c = CAMPOS[aba] || [];
+  const mats = c.includes('material') ? opcoes(aba, 'material') : [], forn = c.includes('fornecedor') ? opcoes(aba, 'fornecedor') : [];
+  const chave = JSON.stringify([aba, mats, forn]);
+  if (chave !== chaveBarra) {
+    chaveBarra = chave;
+    const sel = (id, rot, todos, ops) => `<label>${rot}<select id="${id}"><option value="">${todos}</option>${ops.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`;
+    const html = {
+      usina: () => sel('fUsina', 'Usina', 'Todas', Object.entries(NOME_USINA)),
+      fornecedor: () => sel('fForn', 'Fornecedor', 'Todos', forn.map(x => [x, x])),
+      material: () => sel('fMat', 'Material', 'Todos', mats.map(x => [x, x])),
+      situacao: () => sel('fSit', 'Situação', 'Todas', [['problema', 'Com problema (falta / crítico)'], ['ok', 'OK']]),
+      periodo: () => `<label>${aba === 'painel' ? 'Produção de' : 'De'}<input type="date" id="fDe"></label><label>Até<input type="date" id="fAte"></label>`,
+      busca: () => '<label>Pesquisar<input type="search" id="fBusca" placeholder="NF, OBS, transporte…"></label>'
+    };
+    $('#barra').innerHTML = c.map(k => html[k]()).join('')
+      + (c.length ? '<button class="btn sec" id="btnLimpar" type="button">Limpar filtros</button>' : '')
+      + '<span class="espaco"></span>'
+      + (aba === 'entradas' ? '<button class="btn sec" id="btnExcel" type="button">Exportar para Excel</button>' : '')
+      + '<button class="btn" id="btnImprimir" type="button">Imprimir</button>';
+    preencherBarra();
+  }
+  if ($('#btnLimpar')) $('#btnLimpar').disabled = !Object.values(filtroDaAba()).some(Boolean);
+}
+function preencherBarra() {
+  const f = filtroDaAba();
+  Object.entries(ID_FILTRO).forEach(([id, k]) => { const el = $('#' + id); if (el) el.value = f[k]; });
+}
+// linha que só aparece no papel: aba, filtros usados e data da impressão
+function textoImpressao() {
+  const f = filtroDaAba(), p = [];
+  if (f.usina) p.push('Usina: ' + NOME_USINA[f.usina]);
+  if (f.fornecedor) p.push('Fornecedor: ' + f.fornecedor);
+  if (f.material) p.push('Material: ' + f.material);
+  if (f.situacao) p.push('Situação: ' + NOME_SITUACAO[f.situacao]);
+  if (f.de || f.ate) p.push((abaAtual() === 'painel' ? 'Produção' : 'Período') + ': ' + (f.de ? 'de ' + fdata(f.de) : '') + (f.ate ? (f.de ? ' ' : '') + 'até ' + fdata(f.ate) : ''));
+  if (f.busca) p.push('Pesquisa: "' + f.busca + '"');
+  const d = new Date();
+  $('#impressao').innerHTML = `<b>${esc(document.querySelector('#abas a.ativa').textContent)}</b> · ${esc(p.length ? p.join(' · ') : 'Sem filtros')} · Impresso em ${fdata(hoje())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function render() {
-  const aba = (location.hash || '#painel').slice(1);
+  const aba = abaAtual();
+  document.body.dataset.aba = aba;
   document.querySelectorAll('#abas a').forEach(a => a.classList.toggle('ativa', a.getAttribute('href') === '#' + aba));
-  const f = { painel, producao, entradas, pedidos, drone, frentes, config }[aba] || painel;
-  // preserva filtros digitados
-  const foco = document.activeElement && document.activeElement.id;
+  const f = { painel, producao, entradas, pedidos, drone, frentes, config }[aba];
+  montarBarra();
   $('#conteudo').innerHTML = f();
-  if (foco && $('#' + foco)) { const el = $('#' + foco); el.focus(); if (el.setSelectionRange && el.type === 'search') el.setSelectionRange(el.value.length, el.value.length); }
+  // cabeçalho da tabela em <thead>: repete em cada folha impressa
+  document.querySelectorAll('#conteudo table').forEach(t => { if (t.rows[0] && t.rows[0].querySelector('th')) t.createTHead().append(t.rows[0]); });
   cabecalho();
 }
 
@@ -244,136 +321,143 @@ function cabecalho() {
 function painel() {
   if (!D.producao_cbuq.length && !D.entradas.length) return `<div class="card vazio">Nenhum dado ainda. ${MODO === 'local' ? 'Abra a sua planilha no aviso acima.' : 'Aguardando a planilha ser sincronizada.'}</div>`;
   const A = calcAsfalto(), C = calcConcreto();
-  const faltas = A.linhas.filter(l => l.sobra < 0).length + C.linhas.filter(l => l.necessario > 0 && l.sobra < 0).length;
+  const f = filtroDaAba(), verA = f.usina !== 'concreto', verC = f.usina !== 'asfalto';
   const statusA = l => l.disp <= 0 ? 'SEM ESTOQUE' : (l.dias != null && l.dias < 3 ? 'CRÍTICO' : 'OK');
+  const statusC = l => l.disp <= 0 ? 'SEM ESTOQUE' : 'OK';
+  const situacao = l => l.sobra >= 0 ? 'OK' : 'FALTA';
+  // linhas visíveis: material escolhido e situação daquela tabela
+  const doMat = (L, k) => L.filter(l => !f.material || eq(l[k], f.material));
+  const vis = (L, st) => L.filter(l => !f.situacao || (st(l) === 'OK') === (f.situacao === 'ok'));
+  const LA = doMat(A.linhas, 'material'), LC = doMat(C.linhas, 'nome');
+  const faltas = (verA ? LA.filter(l => l.sobra < 0).length : 0) + (verC ? LC.filter(l => l.necessario > 0 && l.sobra < 0).length : 0);
+  // o período vale só para a produção; estoque e autonomia são sempre a posição atual
+  const temPer = !!(f.de || f.ate), noPer = temPer ? ' no período' : '';
+  const pA = D.producao_cbuq.filter(p => noPeriodo(p.data, f)), pC = D.producao_concreto.filter(p => noPeriodo(p.data, f));
+  const totA = soma(pA, p => num(p.t)), diasA = Object.keys(porDia(pA, 't')).length, diasC = Object.keys(porDia(pC, 'm3')).length;
   return `
   <div class="kpis">
-    ${kpi('CBUQ produzido', fmt(A.total), 't', `${A.dias} dias de produção`)}
-    ${kpi('Média diária CBUQ', fmt(A.media), 't/dia', 'média dos dias lançados')}
-    ${kpi('Concreto produzido', fmt(C.total, 0), 'm³', `${C.dias} dias de produção`)}
-    ${kpi('Autonomia asfalto', fmt(A.possivel, 0), 't CBUQ', `≈ ${fmt(A.diasPossivel)} dias · limitado por: <b>${esc(A.limitante)}</b>`, A.diasPossivel < 3 ? 'bad' : A.diasPossivel < 5 ? 'warn' : '')}
-    ${kpi('Autonomia concreto', C.possivel != null ? fmt(C.possivel, 0) : '–', 'm³', C.possivel != null ? `limitado por: <b>${esc(C.limitante)}</b>` : 'informe a produção planejada na planilha')}
+    ${!verA ? '' : kpi('CBUQ produzido', fmt(totA), 't', `${diasA} dias de produção${noPer}`)
+      + kpi('Média diária CBUQ', fmt(diasA ? totA / diasA : 0), 't/dia', `média dos dias lançados${noPer}`)}
+    ${!verC ? '' : kpi('Concreto produzido', fmt(soma(pC, p => num(p.m3)), 0), 'm³', `${diasC} dias de produção${noPer}`)}
+    ${!verA ? '' : kpi('Autonomia asfalto', fmt(A.possivel, 0), 't CBUQ', `≈ ${fmt(A.diasPossivel)} dias · limitado por: <b>${esc(A.limitante)}</b>`, A.diasPossivel < 3 ? 'bad' : A.diasPossivel < 5 ? 'warn' : '')}
+    ${!verC ? '' : kpi('Autonomia concreto', C.possivel != null ? fmt(C.possivel, 0) : '–', 'm³', C.possivel != null ? `limitado por: <b>${esc(C.limitante)}</b>` : 'informe a produção planejada na planilha')}
     ${kpi('Materiais em falta', faltas, '', 'na produção planejada', faltas ? 'bad' : '')}
   </div>
 
   <div class="grid g2">
-    <div class="card">
+    ${verA ? `<div class="card">
       <h2><span class="us" style="background:var(--asf)"></span>Usina de Asfalto (KM 841) — estoque atual</h2>
       <div class="tw"><table>
         <tr><th>Material</th><th class="n">Disponível (t)</th><th class="n">Dá p/ produzir (t CBUQ)</th><th class="n">Dias</th><th>Status</th></tr>
-        ${A.linhas.map(l => `<tr><td>${esc(l.material)}</td>${n(l.disp)}${n(l.daP, 0)}${n(l.dias)}<td>${tag(statusA(l))}</td></tr>`).join('')}
+        ${linhasOu(vis(LA, statusA).map(l => `<tr><td>${esc(l.material)}</td>${n(l.disp)}${n(l.daP, 0)}${n(l.dias)}<td>${tag(statusA(l))}</td></tr>`).join(''), 5)}
       </table></div>
       <p class="nota">Estoque = drone de ${fdata(A.desde)} + entradas − enviado p/ concreto − consumo do CBUQ desde essa data (pelo traço).</p>
-    </div>
-    <div class="card">
+    </div>` : ''}
+    ${verC ? `<div class="card">
       <h2><span class="us" style="background:var(--conc)"></span>Usina de Concreto (KM 825) — estoque atual</h2>
       <div class="tw"><table>
         <tr><th>Material</th><th>Un.</th><th class="n">Disponível</th><th class="n">Dá p/ produzir (m³)</th><th class="n">Betonadas</th><th>Status</th></tr>
-        ${C.linhas.map(l => `<tr><td>${l.nome}</td><td>${l.un}</td>${n(l.disp, 0)}${n(l.daP, 0)}${n(l.bt, 0)}<td>${tag(l.disp <= 0 ? 'SEM ESTOQUE' : 'OK')}</td></tr>`).join('')}
+        ${linhasOu(vis(LC, statusC).map(l => `<tr><td>${l.nome}</td><td>${l.un}</td>${n(l.disp, 0)}${n(l.daP, 0)}${n(l.bt, 0)}<td>${tag(statusC(l))}</td></tr>`).join(''), 6)}
       </table></div>
       <p class="nota">Estoque = drone de ${fdata(C.desde)} (areia, brita e pedrisco) ou valor informado (cimento e aditivos) + entradas − consumo das betonadas desde essa data.</p>
-    </div>
+    </div>` : ''}
   </div>
 
   <div class="grid g2">
-    <div class="card">
+    ${verA ? `<div class="card">
       <h2>Produção planejada × material — Asfalto (${fmt(D.params.producaoPlanejadaCBUQ, 0)} t CBUQ ≈ ${fmt(A.media ? D.params.producaoPlanejadaCBUQ / A.media : 0)} dias)</h2>
       <div class="tw"><table>
         <tr><th>Material</th><th class="n">Necessário (t)</th><th class="n">Disponível (t)</th><th class="n">Sobra / (Falta)</th><th>Situação</th></tr>
-        ${A.linhas.map(l => `<tr><td>${esc(l.material)}</td>${n(l.necessario)}${n(l.disp)}${n(l.sobra)}<td>${tag(l.sobra >= 0 ? 'OK' : 'FALTA')}</td></tr>`).join('')}
+        ${linhasOu(vis(LA, situacao).map(l => `<tr><td>${esc(l.material)}</td>${n(l.necessario)}${n(l.disp)}${n(l.sobra)}<td>${tag(situacao(l))}</td></tr>`).join(''), 5)}
       </table></div>
-    </div>
-    <div class="card">
+    </div>` : ''}
+    ${verC ? `<div class="card">
       <h2>Produção planejada × material — Concreto (${fmt(C.totalPlan, 0)} m³ ≈ ${fmt(C.totalPlan / (D.params.m3PorBetonada || 8), 0)} betonadas)</h2>
       <div class="tw"><table>
         <tr><th>Material</th><th>Un.</th><th class="n">Necessário</th><th class="n">Disponível</th><th class="n">Sobra / (Falta)</th><th>Situação</th></tr>
-        ${C.linhas.map(l => `<tr><td>${l.nome}</td><td>${l.un}</td>${n(l.necessario, 0)}${n(l.disp, 0)}${n(l.sobra, 0)}<td>${tag(l.sobra >= 0 ? 'OK' : 'FALTA')}</td></tr>`).join('')}
+        ${linhasOu(vis(LC, situacao).map(l => `<tr><td>${l.nome}</td><td>${l.un}</td>${n(l.necessario, 0)}${n(l.disp, 0)}${n(l.sobra, 0)}<td>${tag(situacao(l))}</td></tr>`).join(''), 6)}
       </table></div>
       ${C.totalPlan ? '' : '<p class="nota">Nenhuma produção de concreto planejada. Informe os m³ por elemento na planilha (ENT-MAT-USINA CONCRETO).</p>'}
-    </div>
+    </div>` : ''}
   </div>
-  ${graficoProducao(14)}`;
+  ${graficoProducao(temPer ? 0 : 14, f)}`;
 }
 
-function graficoProducao(ult) {
+function graficoProducao(ult, f) {
   const a = porDia(D.producao_cbuq, 't'), c = porDia(D.producao_concreto, 'm3');
-  const datas = [...new Set([...Object.keys(a), ...Object.keys(c)])].sort();
+  const series = [
+    { usina: 'asfalto', v: a, cls: 'a', cor: 'var(--asf)', rot: 'CBUQ (t)', d: 1 },
+    { usina: 'concreto', v: c, cls: 'c', cor: 'var(--conc)', rot: 'Concreto (m³)', d: 0 }
+  ].filter(x => !f.usina || x.usina === f.usina);
+  const datas = [...new Set(series.flatMap(x => Object.keys(x.v)))].filter(d => noPeriodo(d, f)).sort();
   const sel = ult ? datas.slice(-ult) : datas;
-  const ma = Math.max(1, ...sel.map(d => a[d] || 0)), mc = Math.max(1, ...sel.map(d => c[d] || 0));
+  series.forEach(x => { x.max = Math.max(1, ...sel.map(d => x.v[d] || 0)); });
+  const col = `grid-template-columns:70px repeat(${series.length},1fr)`;
   return `<div class="card"><h2>Produção por dia${ult ? ` (últimos ${sel.length} dias)` : ''}</h2>
-    <div class="barra" style="font-weight:700"><span>Data</span><span><span class="us" style="background:var(--asf)"></span>CBUQ (t)</span><span><span class="us" style="background:var(--conc)"></span>Concreto (m³)</span></div>
-    <div class="barras">${sel.map(d => `<div class="barra"><span>${fdata(d).slice(0, 5)}</span>
-      <div style="display:flex;gap:6px;align-items:center"><div class="t a" style="width:${(a[d] || 0) / ma * 80}%"></div><span>${fmt(a[d] || 0)}</span></div>
-      <div style="display:flex;gap:6px;align-items:center"><div class="t c" style="width:${(c[d] || 0) / mc * 80}%"></div><span>${fmt(c[d] || 0, 0)}</span></div></div>`).join('') || '<div class="vazio">Sem produção lançada.</div>'}</div></div>`;
+    <div class="barra" style="font-weight:700;${col}"><span>Data</span>${series.map(x => `<span><span class="us" style="background:${x.cor}"></span>${x.rot}</span>`).join('')}</div>
+    <div class="barras">${sel.map(d => `<div class="barra" style="${col}"><span>${fdata(d).slice(0, 5)}</span>${series.map(x => `
+      <div style="display:flex;gap:6px;align-items:center"><div class="t ${x.cls}" style="width:${(x.v[d] || 0) / x.max * 80}%"></div><span>${fmt(x.v[d] || 0, x.d)}</span></div>`).join('')}</div>`).join('') || '<div class="vazio">Sem produção lançada.</div>'}</div></div>`;
 }
 
 function producao() {
-  const cb = [...D.producao_cbuq].sort((x, y) => y.data.localeCompare(x.data));
-  const co = [...D.producao_concreto].sort((x, y) => y.data.localeCompare(x.data));
+  const f = filtroDaAba();
+  const cb = D.producao_cbuq.filter(p => noPeriodo(p.data, f)).sort((x, y) => y.data.localeCompare(x.data));
+  const co = D.producao_concreto.filter(p => noPeriodo(p.data, f)).sort((x, y) => y.data.localeCompare(x.data));
   const t = k => soma(co, p => num(p[k]));
   return `
   <div class="grid g2">
-    <div class="card">
+    ${f.usina !== 'concreto' ? `<div class="card">
       <h2>CBUQ — produção diária</h2>
       <div class="tw"><table><tr><th>Data</th><th class="n">Quantidade (t)</th>${thX()}</tr>
         ${cb.map(p => `<tr><td>${fdata(p.data)}</td>${n(p.t)}${btnX('producao_cbuq', p.id)}</tr>`).join('')}
         <tr class="tot"><td>Total</td>${n(soma(cb, p => num(p.t)))}</tr></table></div>
-    </div>
-    <div class="card">
+    </div>` : ''}
+    ${f.usina !== 'asfalto' ? `<div class="card">
       <h2>Concreto — betonadas</h2>
       <div class="tw"><table><tr><th>Data</th><th class="n">m³</th><th class="n">Cimento kg</th><th class="n">Areia kg</th><th class="n">Brita 1 kg</th><th class="n">Brita 0 kg</th><th class="n">Adit. 1 L</th><th class="n">Adit. 2 L</th>${thX()}</tr>
         ${co.map(p => `<tr><td>${fdata(p.data)}</td>${n(p.m3, 0)}${n(p.cimento, 0)}${n(p.areia, 0)}${n(p.brita1, 0)}${n(p.brita0, 0)}${n(p.aditivo1, 0)}${n(p.aditivo2, 0)}${btnX('producao_concreto', p.id)}</tr>`).join('')}
         <tr class="tot"><td>Total</td>${n(t('m3'), 0)}${n(t('cimento'), 0)}${n(t('areia'), 0)}${n(t('brita1'), 0)}${n(t('brita0'), 0)}${n(t('aditivo1'), 0)}${n(t('aditivo2'), 0)}</tr></table></div>
-    </div>
+    </div>` : ''}
   </div>
-  ${graficoProducao(0)}`;
+  ${graficoProducao(0, f)}`;
 }
 
-let filtro = { usina: '', fornecedor: '', material: '', busca: '' };
 function entradas() {
-  const forn = [...new Set(D.entradas.map(e => e.fornecedor).filter(Boolean))].sort();
-  const mats = [...new Set(D.entradas.map(e => e.material).filter(Boolean))].sort();
-  const lst = D.entradas.filter(e => (!filtro.usina || e.usina === filtro.usina) && (!filtro.fornecedor || e.fornecedor === filtro.fornecedor) && (!filtro.material || e.material === filtro.material)
-    && (!filtro.busca || norm([e.nf, e.obs, e.transporte, e.fornecedor, e.material].join(' ')).includes(norm(filtro.busca))))
+  const f = filtroDaAba();
+  const lst = D.entradas.filter(e => (!f.usina || e.usina === f.usina) && (!f.fornecedor || eq(e.fornecedor, f.fornecedor)) && (!f.material || eq(e.material, f.material)) && noPeriodo(e.data, f)
+    && (!f.busca || norm([e.nf, e.obs, e.transporte, e.fornecedor, e.material].join(' ')).includes(norm(f.busca))))
     .sort((a, b) => b.data.localeCompare(a.data));
-  const opt = (arr, v) => arr.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
 
   // resumo fornecedor × material (asfalto)
-  const asf = D.entradas.filter(e => e.usina === 'asfalto');
+  const asf = lst.filter(e => e.usina === 'asfalto');
   const fA = [...new Set(asf.map(e => e.fornecedor || '(sem)'))].sort(), mA = [...new Set(asf.map(e => e.material))];
   const s = (f, m) => soma(asf.filter(e => (e.fornecedor || '(sem)') === f && e.material === m), e => num(e.qtd));
   // resumo mensal
-  const meses = [...new Set(D.entradas.map(e => e.data.slice(0, 7)))].sort();
-  const mT = [...new Set(D.entradas.map(e => e.material))];
-  const sm = (ym, m) => soma(D.entradas.filter(e => e.data.startsWith(ym) && e.material === m), e => num(e.qtd));
+  const meses = [...new Set(lst.map(e => e.data.slice(0, 7)))].sort();
+  const mT = [...new Set(lst.map(e => e.material))];
+  const sm = (ym, m) => soma(lst.filter(e => e.data.startsWith(ym) && e.material === m), e => num(e.qtd));
 
   return `
   <div class="card">
     <h2>Entradas de material</h2>
-    <div class="filtros">
-      <label>Usina<select id="fUsina"><option value="">Todas</option><option value="asfalto" ${filtro.usina === 'asfalto' ? 'selected' : ''}>KM 841 (Asfalto)</option><option value="concreto" ${filtro.usina === 'concreto' ? 'selected' : ''}>KM 825 (Concreto)</option></select></label>
-      <label>Fornecedor<select id="fForn"><option value="">Todos</option>${opt(forn, filtro.fornecedor)}</select></label>
-      <label>Material<select id="fMat"><option value="">Todos</option>${opt(mats, filtro.material)}</select></label>
-      <label>Pesquisar<input type="search" id="fBusca" placeholder="NF, OBS, transporte…" value="${esc(filtro.busca)}"></label>
-      <button class="btn sec" id="btnExcel" type="button">Exportar para Excel</button>
-    </div>
     <div class="tw"><table><tr><th>Data</th><th>Usina</th><th>Fornecedor</th><th>Material</th><th>NF</th><th>Transporte</th><th class="n">Qtd (t)</th><th>OBS</th>${thX()}</tr>
       ${lst.map(e => `<tr><td>${fdata(e.data)}</td><td>${e.usina === 'asfalto' ? 'KM 841' : 'KM 825'}</td><td>${esc(e.fornecedor)}</td><td>${esc(e.material)}</td><td>${esc(e.nf)}</td><td>${esc(e.transporte)}</td>${n(e.qtd, 2)}<td>${esc(e.obs)}</td>${btnX('entradas', e.id)}</tr>`).join('')}
       <tr class="tot"><td colspan="6">${lst.length} lançamento(s)</td>${n(soma(lst, e => num(e.qtd)), 2)}<td></td></tr></table></div>
   </div>
-  <div class="grid g2">
-    <div class="card"><h2>Usina de Asfalto — por material e fornecedor (t)</h2><div class="tw"><table>
+  ${!lst.length ? '' : `<div class="grid g2">
+    ${!asf.length ? '' : `<div class="card"><h2>Usina de Asfalto — por material e fornecedor (t)</h2><div class="tw"><table>
       <tr><th>Material</th>${fA.map(f => `<th class="n">${esc(f)}</th>`).join('')}<th class="n">Total</th></tr>
       ${mA.map(m => `<tr><td>${esc(m)}</td>${fA.map(f => n(s(f, m))).join('')}${n(soma(fA, f => s(f, m)))}</tr>`).join('')}
-      <tr class="tot"><td>Total</td>${fA.map(f => n(soma(mA, m => s(f, m)))).join('')}${n(soma(asf, e => num(e.qtd)))}</tr></table></div></div>
-    <div class="card"><h2>Resumo mensal recebido — as duas usinas (t / L)</h2><div class="tw"><table>
+      <tr class="tot"><td>Total</td>${fA.map(f => n(soma(mA, m => s(f, m)))).join('')}${n(soma(asf, e => num(e.qtd)))}</tr></table></div></div>`}
+    <div class="card"><h2>Resumo mensal recebido — ${f.usina ? NOME_USINA[f.usina] : 'as duas usinas'} (t / L)</h2><div class="tw"><table>
       <tr><th>Mês</th>${mT.map(m => `<th class="n">${esc(m)}</th>`).join('')}</tr>
       ${meses.map(ym => `<tr><td>${MESES[+ym.slice(5) - 1]}/${ym.slice(0, 4)}</td>${mT.map(m => n(sm(ym, m))).join('')}</tr>`).join('')}</table></div></div>
-  </div>`;
+  </div>`}`;
 }
 
 function pedidos() {
-  const L = calcPedidos();
+  const f = filtroDaAba();
+  const L = calcPedidos().filter(p => (!f.fornecedor || eq(p.fornecedor, f.fornecedor)) && (!f.material || eq(p.material, f.material)));
   const t = k => soma(L, p => num(p[k]));
   return `<div class="card">
     <h2>Pedidos por pedreira e saldo</h2>
@@ -386,11 +470,12 @@ function pedidos() {
 }
 
 function drone() {
-  const lst = [...D.drone].sort((a, b) => b.data.localeCompare(a.data) || a.usina.localeCompare(b.usina));
+  const f = filtroDaAba();
+  const lst = D.drone.filter(d => (!f.usina || d.usina === f.usina) && (!f.material || eq(d.material, f.material)) && noPeriodo(d.data, f)).sort((a, b) => b.data.localeCompare(a.data) || a.usina.localeCompare(b.usina));
   return `<div class="card">
     <h2>Aerolevantamento (drone) — estoque medido nas usinas</h2>
     <div class="tw"><table><tr><th>Data</th><th>Usina</th><th>Material</th><th>Origem</th><th class="n">Above (m³)</th><th class="n">Volume (t)</th>${thX()}</tr>
-      ${lst.map(d => `<tr><td>${fdata(d.data)}</td><td>${d.usina === 'asfalto' ? 'KM 841 (Asfalto)' : 'KM 825 (Concreto)'}</td><td>${esc(d.material)}</td><td>${esc(d.origem)}</td>${n(d.above, 3)}${n(d.t, 2)}${btnX('drone', d.id)}</tr>`).join('')}</table></div>
+      ${linhasOu(lst.map(d => `<tr><td>${fdata(d.data)}</td><td>${d.usina === 'asfalto' ? 'KM 841 (Asfalto)' : 'KM 825 (Concreto)'}</td><td>${esc(d.material)}</td><td>${esc(d.origem)}</td>${n(d.above, 3)}${n(d.t, 2)}${btnX('drone', d.id)}</tr>`).join(''), 6)}</table></div>
   </div>`;
 }
 
@@ -439,17 +524,14 @@ function config() {
 // =====================================================================
 // EVENTOS
 // =====================================================================
-document.addEventListener('change', e => {
-  const t = e.target;
-  if (t.id === 'fUsina') { filtro.usina = t.value; render(); }
-  if (t.id === 'fForn') { filtro.fornecedor = t.value; render(); }
-  if (t.id === 'fMat') { filtro.material = t.value; render(); }
-});
-document.addEventListener('input', e => { if (e.target.id === 'fBusca') { filtro.busca = e.target.value; render(); } });
+document.addEventListener('input', e => { const k = ID_FILTRO[e.target.id]; if (k) { filtro[k] = e.target.value; render(); } });
+window.addEventListener('beforeprint', textoImpressao);
 
 document.addEventListener('click', async e => {
   const t = e.target;
   if (t.id === 'btnExcel') exportarExcel();
+  if (t.id === 'btnImprimir') window.print();
+  if (t.id === 'btnLimpar') { filtro = { ...FILTRO_VAZIO }; preencherBarra(); render(); }
   if (t.id === 'btnImport') importar();
   if (t.id === 'btnEntrar') entrar();
   if (t.id === 'btnSair') firebase.auth().signOut();

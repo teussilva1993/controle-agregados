@@ -62,3 +62,31 @@ body:not(.editor) .so-editor{display:none !important}
 .vazio{color:var(--tx2);padding:20px;text-align:center}
 @media (max-width:600px){.g2{grid-template-columns:1fr}main{padding:12px}.kpi .v{font-size:20px}}
 .pv{font-weight:600;font-variant-numeric:tabular-nums}
+
+/* barra de filtros */
+#barra{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:10px 14px;margin-bottom:16px}
+#barra .espaco{flex:1}
+#impressao{display:none}
+
+/* impressão */
+@page{size:A4 landscape;margin:10mm}
+@media print{
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{background:#fff;font-size:11px}
+  .topo{position:static;background:none;color:#000}
+  .topo-in{padding:0 0 4px;max-width:none}
+  .abas,.login,#barra,#aviso,#status,.so-editor{display:none !important}
+  #impressao{display:block;border-top:1px solid #999;padding:5px 0;margin-bottom:8px}
+  main{max-width:none;padding:0}
+  h1{font-size:16px}h2{font-size:13px;margin-bottom:6px;break-after:avoid}
+  .card{padding:8px 10px;margin-bottom:8px;border-radius:6px}
+  .grid{gap:8px}.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  [data-aba=producao] .g2,[data-aba=entradas] .g2{display:block}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-bottom:8px}
+  .kpi{padding:6px 8px}.kpi .v{font-size:17px}.kpi .d,.nota{font-size:10px}
+  .tw{overflow:visible}
+  th,td{padding:3px 6px}th{font-size:9px}
+  thead{display:table-header-group}
+  tr,.kpi,.barra{break-inside:avoid}
+  [data-aba=painel] .card,[data-aba=config] .card{break-inside:avoid}
+}
